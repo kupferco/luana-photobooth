@@ -10,7 +10,6 @@ import {
   Text,
   View,
   useWindowDimensions,
-  type ViewStyle,
 } from 'react-native'
 import { api, usingFixtures } from '../src/api'
 import { ApiError } from '../src/api/types'
@@ -67,28 +66,6 @@ type Phase =
   | { kind: 'working' }
   | { kind: 'done' }
   | { kind: 'error'; message: string }
-
-/**
- * The status bar's height, asked of the browser rather than measured.
- *
- * `useSafeAreaInsets` reports this correctly on mount and then, coming back
- * from the camera, drops it to zero a moment later -- so the upright screen
- * was right for about a second and then slid under the clock. Whatever
- * provokes the re-measure (the stream stopping, the rotation, the viewport
- * settling after both) the value it settles on is wrong, and chasing that
- * from JavaScript means racing a browser that already knows the answer.
- *
- * env() is that answer, evaluated by the browser on every paint. It cannot
- * go stale because nothing caches it, and it needs no provider above this
- * screen. The floor keeps the heading off the very top edge on a phone with
- * no inset at all, where env() is legitimately 0.
- *
- * Safe to write as CSS because this screen only ever renders on the web:
- * native builds lock the orientation instead of asking.
- */
-const SAFE_TOP = {
-  paddingTop: 'max(env(safe-area-inset-top, 0px), 16px)',
-} as unknown as ViewStyle
 
 export default function Booth() {
   const t = useT()
@@ -547,43 +524,59 @@ export default function Booth() {
   // The web build cannot force orientation, so it asks. On a tripod this is
   // a one-time step, and portrait would crop most of the frame away.
   if (Platform.OS === 'web' && !landscape) {
+    /*
+     * Built out of a plain View rather than Screen, with a plain number for
+     * the top padding.
+     *
+     * Two earlier attempts at this moved the content up a second after it
+     * appeared, which is the sort of bug that is cheaper to design out than
+     * to explain. Both possible movers are simply gone now.
+     *
+     * No ScrollView: Screen is one, and a scroll container is a thing that
+     * can be scrolled by something other than a finger -- a late layout
+     * pass, a focus moving as the camera tears down. There are three
+     * elements here and they never need to scroll.
+     *
+     * No measured or computed inset: useSafeAreaInsets reported the right
+     * number and then zero, and max(env(...)) did not survive as CSS. A
+     * constant cannot do either. 60 clears the status bar on every iPhone
+     * including the tall Dynamic Island ones, and a little air at the top of
+     * a "turn your phone" screen costs nothing anywhere else.
+     */
     return (
-      /*
-       * Padded down past the status bar by hand.
-       *
-       * This route hides the header so the camera can have the whole
-       * screen, and nothing else was putting the inset back -- so upright,
-       * where there is no camera and the page starts at the very top, the
-       * heading sat underneath the clock. Landscape never showed it because
-       * there is nothing but camera up there.
-       */
-      <View style={[{ flex: 1 }, SAFE_TOP]}>
-        <Screen>
-          <Heading>{t('booth.rotate')}</Heading>
-          <Body muted>{t('booth.rotateHint')}</Body>
-          {/* Same trap as the pairing screen: without this, an error raised
-              while the phone is upright stays invisible until someone
-              happens to rotate it. */}
-          {phase.kind === 'error' ? <Notice tone="bad">{phase.message}</Notice> : null}
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: theme.color.surface.base,
+          paddingTop: 60,
+          paddingHorizontal: theme.space[5],
+          gap: theme.space[4],
+        }}
+      >
+        <Heading>{t('booth.rotate')}</Heading>
+        <Body muted>{t('booth.rotateHint')}</Body>
+        {/* Same trap as the pairing screen: without this, an error raised
+            while the phone is upright stays invisible until someone happens
+            to rotate it. */}
+        {phase.kind === 'error' ? <Notice tone="bad">{phase.message}</Notice> : null}
 
-          {/*
-            * The only way out, now that the corner handle is gone.
-            *
-            * That handle was a 1.5s long press on an invisible 72pt square,
-            * which on the web is also how you start selecting text -- so it
-            * mostly highlighted the screen instead of leaving. Upright is a
-            * better door anyway: the booth is on a tripod during a party, so
-            * turning it over is already a deliberate act by somebody holding
-            * the phone, and nothing a guest reaches by accident.
-            */}
-          {exitAllowed ? (
-            <Button
-              label={t('booth.exit')}
-              variant="secondary"
-              onPress={() => router.back()}
-            />
-          ) : null}
-        </Screen>
+        {/*
+          * The only way out, now that the corner handle is gone.
+          *
+          * That handle was a 1.5s long press on an invisible 72pt square,
+          * which on the web is also how you start selecting text -- so it
+          * mostly highlighted the screen instead of leaving. Upright is a
+          * better door anyway: the booth is on a tripod during a party, so
+          * turning it over is already a deliberate act by somebody holding
+          * the phone, and nothing a guest reaches by accident.
+          */}
+        {exitAllowed ? (
+          <Button
+            label={t('booth.exit')}
+            variant="secondary"
+            onPress={() => router.back()}
+          />
+        ) : null}
       </View>
     )
   }
